@@ -1,12 +1,12 @@
 # Deploying Go Travels (Vercel + Neon)
 
-The site runs on **Vercel** (Mumbai region, set in `vercel.json`) with a **Neon** Postgres database and a **Cloudflare R2** bucket for uploaded images. Expect about an hour the first time.
+The site runs on **Vercel** (Singapore region, set in `vercel.json`) with a **Neon** Postgres database in the same region and a **Backblaze B2** bucket for uploaded images. Expect about an hour the first time.
 
 > **Plan note:** Vercel's free (Hobby) plan is for personal, non-commercial projects. It's fine for setting up and testing. Before the site takes real customers, move to Vercel Pro. Pro also allows a per-minute cron: change the schedule in `vercel.json` to `"* * * * *"`.
 
 ## 1. Database: Neon
 
-1. Create a Neon project in **AWS Asia Pacific (Mumbai)**, Postgres 17.
+1. Create a Neon project in **AWS Asia Pacific 1 (Singapore)**, Postgres 17. Neon has no Mumbai region; keep the database and `vercel.json` in the same region, since every page makes several database queries.
 2. Copy two connection strings from **Connect**:
    - the **pooled** one (host contains `-pooler`), for the site: `DATABASE_URL`
    - the **direct** one, for backups: `BACKUP_DATABASE_URL`
