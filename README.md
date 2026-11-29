@@ -138,7 +138,7 @@ The points below apply to all channels unless they name WhatsApp.
 
 ## Deploying and running the site
 
-- **Deploy:** [docs/DEPLOY.md](docs/DEPLOY.md) covers Vercel, Neon, Cloudflare R2, the domain, the scheduled retries and backups, analytics and monitoring.
+- **Deploy:** [docs/DEPLOY.md](docs/DEPLOY.md) covers Vercel, Neon, Backblaze B2 for images, the domain, the scheduled retries and backups, analytics and monitoring.
 - **Staff guide:** [docs/ADMIN_GUIDE.md](docs/ADMIN_GUIDE.md) explains how to use the CMS, by role.
 - **Security:** every response carries a Content-Security-Policy and the other headers in `src/lib/security-headers.ts`; HSTS turns on once `NEXT_PUBLIC_SITE_URL` is `https://`. Uploads are images only (no SVG). Admin sign-in locks for 15 minutes after 5 wrong passwords.
 - **Health check:** `GET /api/health` returns 200 when the database answers.

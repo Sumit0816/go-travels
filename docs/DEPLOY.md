@@ -14,32 +14,40 @@ The site runs on **Vercel** (Mumbai region, set in `vercel.json`) with a **Neon*
 
 Neon keeps a short restore history on the free plan. The nightly backup in step 6 covers anything older.
 
-## 2. Images: Cloudflare R2
+## 2. Images: Backblaze B2
 
-Vercel can't keep uploaded files, so images must go to a bucket.
+Vercel can't keep uploaded files, so images must go to a bucket. Backblaze B2 gives 10 GB free without a card. (Cloudflare R2 or AWS S3 work the same way, with their own endpoint.)
 
-1. In Cloudflare, go to **R2**, create the bucket `go-travels-media`, and keep it private.
-2. Under **R2 › Manage API tokens**, create a token with _Object Read & Write_ on that bucket.
-3. Note the S3 endpoint (`https://<account-id>.r2.cloudflarestorage.com`) and the key pair.
+1. In Backblaze, go to **B2 Cloud Storage › Buckets**, create the bucket `go-travels-media`, and keep it **Private**. Note its endpoint, e.g. `s3.us-west-004.backblazeb2.com`.
+2. Under **Application Keys › Add a New Application Key**, allow access to `go-travels-media` only, with _Read and Write_. Don't use the Master Application Key: it controls the whole account.
+3. Copy the **keyID** and **applicationKey** straight into Vercel. The key is shown once.
 
-The site serves images itself (`/api/media/file/…`), so the bucket never needs to be public.
+| Variable               | Value                                                  |
+| ---------------------- | ------------------------------------------------------ |
+| `S3_BUCKET`            | `go-travels-media`                                     |
+| `S3_ENDPOINT`          | `https://` + the endpoint from step 1                  |
+| `S3_REGION`            | leave empty (read from the B2 endpoint); `auto` for R2 |
+| `S3_ACCESS_KEY_ID`     | keyID                                                  |
+| `S3_SECRET_ACCESS_KEY` | applicationKey                                         |
+
+The site serves images itself (`/api/media/file/…`), so the bucket never needs to be public. Images uploaded before the bucket was set up stay on the old disk; upload them again.
 
 ## 3. Vercel project
 
 1. In Vercel, choose **Add New › Project** and import `Sumit0816/go-travels`. Framework: Next.js (detected).
 2. Add these **Environment Variables** for _Production_:
 
-| Name                                                                                         | Value                                                                                                 |
-| -------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                                                                               | Neon pooled connection string                                                                         |
-| `PAYLOAD_SECRET`                                                                             | 64 random hex characters (`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`) |
-| `NEXT_PUBLIC_SITE_URL`                                                                       | `https://<your-project>.vercel.app` for now; the real domain later                                    |
-| `WHATSAPP_ENC_KEY`                                                                           | another 64 random hex characters. **Keep a copy**: without it, the saved WhatsApp key can't be read   |
-| `WHATSAPP_WEBHOOK_SECRET`                                                                    | a long random string                                                                                  |
-| `CRON_SECRET`                                                                                | a long random string                                                                                  |
-| `S3_BUCKET`, `S3_REGION` (`auto`), `S3_ENDPOINT`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | from step 2                                                                                           |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM`                             | your mail provider (for WhatsApp fallback emails and password resets)                                 |
-| `SENTRY_DSN`                                                                                 | optional, from a Sentry project (Next.js)                                                             |
+| Name                                                                                | Value                                                                                                 |
+| ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                                                                      | Neon pooled connection string                                                                         |
+| `PAYLOAD_SECRET`                                                                    | 64 random hex characters (`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`) |
+| `NEXT_PUBLIC_SITE_URL`                                                              | `https://<your-project>.vercel.app` for now; the real domain later                                    |
+| `WHATSAPP_ENC_KEY`                                                                  | another 64 random hex characters. **Keep a copy**: without it, the saved WhatsApp key can't be read   |
+| `WHATSAPP_WEBHOOK_SECRET`                                                           | a long random string                                                                                  |
+| `CRON_SECRET`                                                                       | a long random string                                                                                  |
+| `S3_BUCKET`, `S3_REGION`, `S3_ENDPOINT`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | from step 2                                                                                           |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM`                    | your mail provider (for WhatsApp fallback emails and password resets)                                 |
+| `SENTRY_DSN`                                                                        | optional, from a Sentry project (Next.js)                                                             |
 
 3. **Preview deployments** (one per pull request) get Production values unless you set them separately. Either set a _Preview_ `DATABASE_URL` pointing at a Neon **branch**, or turn previews off under Settings › Git. Otherwise previews read and write the live database.
 4. Click **Deploy**.
@@ -59,13 +67,14 @@ The free Vercel plan runs its cron once a day, so `.github/workflows/scheduled.y
 
 ## 6. Nightly database backup
 
-The same workflow can dump the database at 03:00 IST, encrypt it, and upload it to a **separate private R2 bucket** (e.g. `go-travels-backups`). Add these secrets:
+The same workflow can dump the database at 03:00 IST, encrypt it, and upload it to a **separate private bucket** (e.g. `go-travels-backups` on B2, with its own key limited to it). Add these secrets:
 
 - `BACKUP_DATABASE_URL`: the Neon **direct** connection string
 - `BACKUP_PASSPHRASE`: a long passphrase. **Store it in your password manager**; backups can't be opened without it.
-- `BACKUP_BUCKET`, `BACKUP_ENDPOINT`, `BACKUP_ACCESS_KEY_ID`, `BACKUP_SECRET_ACCESS_KEY`: an R2 token for the backup bucket
+- `BACKUP_BUCKET`, `BACKUP_ENDPOINT`, `BACKUP_ACCESS_KEY_ID`, `BACKUP_SECRET_ACCESS_KEY`: a key for the backup bucket
+- `BACKUP_REGION`: the bucket's region, e.g. `us-west-004` for B2 (leave unset for R2)
 
-In R2, add a lifecycle rule on that bucket to delete objects after 30 days. Run the workflow once by hand (**Actions › Scheduled › Run workflow**) and check that a file appears.
+Add a lifecycle rule on that bucket to delete old backups after 30 days (B2: **Lifecycle Settings** › keep prior versions for 30 days, or delete by prefix `db/`). Run the workflow once by hand (**Actions › Scheduled › Run workflow**) and check that a file appears.
 
 To restore a backup into an empty database:
 

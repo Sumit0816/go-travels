@@ -29,6 +29,7 @@ import { WhatsAppSettings } from './globals/WhatsAppSettings'
 import { migrations } from './migrations'
 import { health } from './endpoints/health'
 import { WHATSAPP_ENDPOINTS } from './endpoints/whatsapp'
+import { s3ClientConfig } from './lib/storage'
 
 const filename = fileURLToPath(import.meta.url)
 const dirname = path.dirname(filename)
@@ -107,17 +108,11 @@ export default buildConfig({
   plugins: [
     s3Storage({
       enabled: useS3,
+      // Same schema with or without a bucket (local disk, CI), so migrations always match.
+      alwaysInsertFields: true,
       collections: { media: true },
       bucket: process.env.S3_BUCKET || '',
-      config: {
-        region: process.env.S3_REGION || 'auto',
-        endpoint: process.env.S3_ENDPOINT || undefined,
-        forcePathStyle: Boolean(process.env.S3_ENDPOINT),
-        credentials: {
-          accessKeyId: process.env.S3_ACCESS_KEY_ID || '',
-          secretAccessKey: process.env.S3_SECRET_ACCESS_KEY || '',
-        },
-      },
+      config: s3ClientConfig(),
     }),
   ],
 })
