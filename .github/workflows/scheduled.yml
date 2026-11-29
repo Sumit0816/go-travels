@@ -37,7 +37,10 @@ jobs:
           BUCKET: ${{ secrets.BACKUP_BUCKET }}
           AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: auto
+          AWS_DEFAULT_REGION: ${{ secrets.BACKUP_REGION || 'auto' }}
+          # Newer AWS CLIs add checksums that some S3-compatible services reject.
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
           ENDPOINT: ${{ secrets.BACKUP_ENDPOINT }}
           PG_MAJOR: ${{ vars.BACKUP_PG_MAJOR || '17' }}
         run: |
