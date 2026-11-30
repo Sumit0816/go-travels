@@ -6,6 +6,13 @@
  * Resets all content collections (packages, bookings, posts, media …) and the globals.
  * CMS users are upserted by email, so an account you created yourself is never touched.
  * Seed users sign in with SEED_USER_PASSWORD from .env. Refuses to run in production.
+ *
+ *   npm run seed -- --content-only
+ *
+ * Website content only, for a new live site: destinations, categories, packages, blog, pages,
+ * slides, images and the site settings, homepage and menus. No CMS users, sample bookings,
+ * enquiries or alert logs, no testimonials (they would be made-up reviews), and the WhatsApp and
+ * Team Alerts settings are left alone. Refuses to run once the site has bookings or enquiries.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -16,13 +23,15 @@ import sharp from 'sharp'
 import config from '../src/payload.config'
 import { block, h2, richText, ul } from '../src/lib/lexical'
 
+const contentOnly = process.argv.includes('--content-only')
+
 if (process.env.NODE_ENV === 'production' && !process.argv.includes('--force')) {
   console.error('Refusing to seed a production database. Pass --force if you really mean it.')
   process.exit(1)
 }
 
 const password = process.env.SEED_USER_PASSWORD
-if (!password || password.length < 12) {
+if (!contentOnly && (!password || password.length < 12)) {
   console.error('Set SEED_USER_PASSWORD (12+ characters) in .env before seeding.')
   process.exit(1)
 }
@@ -48,8 +57,20 @@ const RESET: CollectionSlug[] = [
   'counters',
 ]
 
+// Content-only keeps everything people create on a live site: bookings, enquiries, reviews, users.
+const CONTENT: CollectionSlug[] = [
+  'posts',
+  'postCategories',
+  'pages',
+  'slides',
+  'packages',
+  'categories',
+  'destinations',
+  'media',
+]
+
 async function reset(payload: Payload) {
-  for (const collection of RESET) {
+  for (const collection of contentOnly ? CONTENT : RESET) {
     await payload.delete({
       collection,
       where: { id: { exists: true } },
@@ -67,14 +88,27 @@ async function uploadIllustration(payload: Payload, file: string, alt: string, f
     collection: 'media',
     data: { alt, folder: folder as 'general' },
     file: { data, mimetype: 'image/png', name: `${file}.png`, size: data.length },
-    context: ctx,
+    // A fresh context per upload: the storage plugin keeps the file in it, so a shared one would
+    // make every later upload skip the bucket.
+    context: { ...ctx },
   })
   return doc.id
 }
 
 async function main() {
   const payload = await getPayload({ config })
-  payload.logger.info('Seeding Go Travels demo content…')
+  if (contentOnly) {
+    for (const collection of ['bookings', 'enquiries', 'testimonials'] as const) {
+      const { totalDocs } = await payload.count({ collection, overrideAccess: true })
+      if (totalDocs > 0) {
+        console.error(
+          `This site already has ${collection} (${totalDocs}). Content-only seeding replaces packages they may refer to, so it stopped without changing anything.`,
+        )
+        process.exit(1)
+      }
+    }
+  }
+  payload.logger.info(`Seeding Go Travels ${contentOnly ? 'website content' : 'demo content'}…`)
   await reset(payload)
 
   // ---- Media (placeholder illustrations until real photos are uploaded) ----
@@ -98,54 +132,56 @@ async function main() {
   payload.logger.info(`Media: ${illustrations.length} illustrations`)
 
   // ---- Users (upsert by email; never deletes other accounts) ----
-  const people = [
-    {
-      name: 'Rajesh Kumar',
-      email: 'rajesh@gotravels.in',
-      role: 'owner',
-      whatsappAlerts: 'primary',
-      status: 'active',
-      phone: '+91 98765 43210',
-    },
-    {
-      name: 'Priya Sinha',
-      email: 'priya@gotravels.in',
-      role: 'manager',
-      whatsappAlerts: 'yes',
-      status: 'active',
-      phone: '+91 91234 56780',
-    },
-    {
-      name: 'Rohit Verma',
-      email: 'rohit@gotravels.in',
-      role: 'sales',
-      whatsappAlerts: 'assignedOnly',
-      status: 'active',
-      phone: '+91 99055 31270',
-    },
-    {
-      name: 'Pooja Tirkey',
-      email: 'pooja@gotravels.in',
-      role: 'contentEditor',
-      whatsappAlerts: 'no',
-      status: 'invited',
-      phone: '',
-    },
-  ] as const
   const user: Record<string, number> = {}
-  for (const person of people) {
-    const existing = await payload.find({
-      collection: 'users',
-      where: { email: { equals: person.email } },
-      limit: 1,
-    })
-    const data = { ...person, password }
-    const doc = existing.docs[0]
-      ? await payload.update({ collection: 'users', id: existing.docs[0].id, data, context: ctx })
-      : await payload.create({ collection: 'users', data, context: ctx })
-    user[person.role] = doc.id
+  if (!contentOnly) {
+    const people = [
+      {
+        name: 'Rajesh Kumar',
+        email: 'rajesh@gotravels.in',
+        role: 'owner',
+        whatsappAlerts: 'primary',
+        status: 'active',
+        phone: '+91 98765 43210',
+      },
+      {
+        name: 'Priya Sinha',
+        email: 'priya@gotravels.in',
+        role: 'manager',
+        whatsappAlerts: 'yes',
+        status: 'active',
+        phone: '+91 91234 56780',
+      },
+      {
+        name: 'Rohit Verma',
+        email: 'rohit@gotravels.in',
+        role: 'sales',
+        whatsappAlerts: 'assignedOnly',
+        status: 'active',
+        phone: '+91 99055 31270',
+      },
+      {
+        name: 'Pooja Tirkey',
+        email: 'pooja@gotravels.in',
+        role: 'contentEditor',
+        whatsappAlerts: 'no',
+        status: 'invited',
+        phone: '',
+      },
+    ] as const
+    for (const person of people) {
+      const existing = await payload.find({
+        collection: 'users',
+        where: { email: { equals: person.email } },
+        limit: 1,
+      })
+      const data = { ...person, password }
+      const doc = existing.docs[0]
+        ? await payload.update({ collection: 'users', id: existing.docs[0].id, data, context: ctx })
+        : await payload.create({ collection: 'users', data, context: ctx })
+      user[person.role] = doc.id
+    }
+    payload.logger.info('Users: owner, manager, sales, content editor')
   }
-  payload.logger.info('Users: owner, manager, sales, content editor')
 
   // ---- Destinations ----
   const destinationData = [
@@ -898,71 +934,73 @@ async function main() {
   }
   payload.logger.info(`Packages: ${packages.length}`)
 
-  // ---- Testimonials ----
-  const testimonials = [
-    [
-      'Ritika Sharma',
-      'goa-beach-escape',
-      'Goa Beach Escape',
-      'pending',
-      5,
-      'reviewLink',
-      'Perfectly planned Goa trip — clean hotel, punctual driver, quick replies on WhatsApp.',
-    ],
-    [
-      'Manoj Prasad',
-      'deoghar-basukinath',
-      'Deoghar & Basukinath',
-      'pending',
-      4,
-      'reviewLink',
-      'Darshan timings and rest stops were arranged with care for my parents.',
-    ],
-    [
-      'Farhan Ali',
-      'dubai-highlights',
-      'Dubai Highlights',
-      'approved',
-      5,
-      'staff',
-      'Desert safari and dhow cruise were the highlights. Visa help was quick.',
-    ],
-    [
-      'Aditi & Karan',
-      'romantic-bali',
-      'Romantic Bali',
-      'approved',
-      5,
-      'google',
-      'The pool villa and candlelight dinner were beyond expectations.',
-    ],
-    [
-      'Sneha Kujur',
-      'netarhat-betla',
-      'Netarhat & Betla',
-      'approved',
-      4,
-      'reviewLink',
-      'Netarhat sunsets were magical and the Betla safari was well organised.',
-    ],
-    [
-      'Deepak Joshi',
-      'kashmir-valley',
-      'Kashmir Valley',
-      'hidden',
-      3,
-      'staff',
-      'Good houseboat stay, though the Pahalgam drive took longer than planned.',
-    ],
-  ] as const
-  for (const [name, slug, tripLabel, status, rating, source, text] of testimonials) {
-    await payload.create({
-      collection: 'testimonials',
-      data: { name, package: pkg[slug], tripLabel, status, rating, source, text },
-      context: ctx,
-    })
+  if (!contentOnly) {
+    // ---- Testimonials ----
+    const testimonials = [
+      [
+        'Ritika Sharma',
+        'goa-beach-escape',
+        'Goa Beach Escape',
+        'pending',
+        5,
+        'reviewLink',
+        'Perfectly planned Goa trip — clean hotel, punctual driver, quick replies on WhatsApp.',
+      ],
+      [
+        'Manoj Prasad',
+        'deoghar-basukinath',
+        'Deoghar & Basukinath',
+        'pending',
+        4,
+        'reviewLink',
+        'Darshan timings and rest stops were arranged with care for my parents.',
+      ],
+      [
+        'Farhan Ali',
+        'dubai-highlights',
+        'Dubai Highlights',
+        'approved',
+        5,
+        'staff',
+        'Desert safari and dhow cruise were the highlights. Visa help was quick.',
+      ],
+      [
+        'Aditi & Karan',
+        'romantic-bali',
+        'Romantic Bali',
+        'approved',
+        5,
+        'google',
+        'The pool villa and candlelight dinner were beyond expectations.',
+      ],
+      [
+        'Sneha Kujur',
+        'netarhat-betla',
+        'Netarhat & Betla',
+        'approved',
+        4,
+        'reviewLink',
+        'Netarhat sunsets were magical and the Betla safari was well organised.',
+      ],
+      [
+        'Deepak Joshi',
+        'kashmir-valley',
+        'Kashmir Valley',
+        'hidden',
+        3,
+        'staff',
+        'Good houseboat stay, though the Pahalgam drive took longer than planned.',
+      ],
+    ] as const
+    for (const [name, slug, tripLabel, status, rating, source, text] of testimonials) {
+      await payload.create({
+        collection: 'testimonials',
+        data: { name, package: pkg[slug], tripLabel, status, rating, source, text },
+        context: ctx,
+      })
+    }
+    payload.logger.info(`Testimonials: ${testimonials.length}`)
   }
-  payload.logger.info(`Testimonials: ${testimonials.length}`)
 
   // ---- Blog ----
   const postCat: Record<string, number> = {}
@@ -1277,207 +1315,209 @@ async function main() {
   }
   payload.logger.info(`Slides: ${slides.length}`)
 
-  // ---- Sample bookings & enquiries (for the CMS dashboard) ----
-  const bookings = [
-    {
-      pkg: 'goa-beach-escape',
-      name: 'Ankit Kumar',
-      whatsapp: '9830122457',
-      date: 43,
-      from: 'Ranchi',
-      hotel: 'deluxe4',
-      adults: 2,
-      children: 0,
-      total: 33998,
-      wa: 'read',
-      status: 'new',
-      notes: 'Vegetarian meals, sea-facing room if possible.',
-    },
-    {
-      pkg: 'dubai-highlights',
-      name: 'Rahul Mehta',
-      whatsapp: '9835144120',
-      date: 61,
-      from: 'Kolkata',
-      hotel: 'deluxe4',
-      adults: 2,
-      children: 1,
-      total: 132497,
-      wa: 'delivered',
-      status: 'contacted',
-    },
-    {
-      pkg: 'deoghar-basukinath',
-      name: 'Sanjay Oraon',
-      whatsapp: '7004481236',
-      date: 9,
-      from: 'Ranchi',
-      hotel: 'standard3',
-      adults: 4,
-      children: 0,
-      total: 27996,
-      wa: 'failed',
-      status: 'new',
-    },
-    {
-      pkg: 'romantic-bali',
-      name: 'Neha Gupta',
-      whatsapp: '9431277810',
-      date: 98,
-      from: 'Patna',
-      hotel: 'deluxe4',
-      adults: 2,
-      children: 0,
-      total: 92998,
-      wa: 'read',
-      status: 'confirmed',
-    },
-    {
-      pkg: 'netarhat-betla',
-      name: 'Vikas Mahto',
-      whatsapp: '8210553419',
-      date: 20,
-      from: 'Ranchi',
-      hotel: 'standard3',
-      adults: 3,
-      children: 2,
-      total: 33000,
-      wa: 'delivered',
-      status: 'confirmed',
-    },
-    {
-      pkg: 'kashmir-valley',
-      name: 'Shalini Roy',
-      whatsapp: '9608124476',
-      date: 35,
-      from: 'Jamshedpur',
-      hotel: 'standard3',
-      adults: 2,
-      children: 0,
-      total: 57998,
-      wa: 'queued',
-      status: 'cancelled',
-    },
-  ] as const
-  for (const b of bookings) {
-    const k = packages.find((x) => x.slug === b.pkg)!
-    const booking = await payload.create({
-      collection: 'bookings',
-      data: {
-        package: pkg[b.pkg],
-        packageSnapshot: { title: k.title, duration: `${k.nights}N / ${k.nights + 1}D` },
-        travelDate: new Date(Date.now() + b.date * day).toISOString(),
-        departureCity: b.from,
-        hotelCategory: b.hotel,
-        rooms: Math.ceil(b.adults / 2),
-        adults: b.adults,
-        children: b.children,
-        name: b.name,
-        whatsapp: b.whatsapp,
-        specialRequests: 'notes' in b ? b.notes : undefined,
-        consent: true,
-        estimatedTotal: b.total,
-        status: b.status,
-        whatsappStatus: b.wa,
-        assignedTo: user.sales,
-        source: 'website',
+  if (!contentOnly) {
+    // ---- Sample bookings & enquiries (for the CMS dashboard) ----
+    const bookings = [
+      {
+        pkg: 'goa-beach-escape',
+        name: 'Ankit Kumar',
+        whatsapp: '9830122457',
+        date: 43,
+        from: 'Ranchi',
+        hotel: 'deluxe4',
+        adults: 2,
+        children: 0,
+        total: 33998,
+        wa: 'read',
+        status: 'new',
+        notes: 'Vegetarian meals, sea-facing room if possible.',
       },
-      context: ctx,
-    })
-    await payload.create({
-      collection: 'messageLog',
-      data: {
-        reference: booking.requestId!,
-        kind: 'booking',
-        channel: 'whatsapp',
-        booking: booking.id,
-        recipientLabel: 'Owner',
-        phone: '+91 98765 43210',
-        provider: 'gupshup',
-        template: 'gt_booking_request',
-        status: b.wa === 'failed' ? 'failed' : b.wa,
-        attempts: b.wa === 'failed' ? 3 : 1,
-        error: b.wa === 'failed' ? 'Sample failure: recipient not reachable.' : undefined,
+      {
+        pkg: 'dubai-highlights',
+        name: 'Rahul Mehta',
+        whatsapp: '9835144120',
+        date: 61,
+        from: 'Kolkata',
+        hotel: 'deluxe4',
+        adults: 2,
+        children: 1,
+        total: 132497,
+        wa: 'delivered',
+        status: 'contacted',
       },
-      context: ctx,
-    })
-  }
-  payload.logger.info(`Bookings: ${bookings.length}`)
+      {
+        pkg: 'deoghar-basukinath',
+        name: 'Sanjay Oraon',
+        whatsapp: '7004481236',
+        date: 9,
+        from: 'Ranchi',
+        hotel: 'standard3',
+        adults: 4,
+        children: 0,
+        total: 27996,
+        wa: 'failed',
+        status: 'new',
+      },
+      {
+        pkg: 'romantic-bali',
+        name: 'Neha Gupta',
+        whatsapp: '9431277810',
+        date: 98,
+        from: 'Patna',
+        hotel: 'deluxe4',
+        adults: 2,
+        children: 0,
+        total: 92998,
+        wa: 'read',
+        status: 'confirmed',
+      },
+      {
+        pkg: 'netarhat-betla',
+        name: 'Vikas Mahto',
+        whatsapp: '8210553419',
+        date: 20,
+        from: 'Ranchi',
+        hotel: 'standard3',
+        adults: 3,
+        children: 2,
+        total: 33000,
+        wa: 'delivered',
+        status: 'confirmed',
+      },
+      {
+        pkg: 'kashmir-valley',
+        name: 'Shalini Roy',
+        whatsapp: '9608124476',
+        date: 35,
+        from: 'Jamshedpur',
+        hotel: 'standard3',
+        adults: 2,
+        children: 0,
+        total: 57998,
+        wa: 'queued',
+        status: 'cancelled',
+      },
+    ] as const
+    for (const b of bookings) {
+      const k = packages.find((x) => x.slug === b.pkg)!
+      const booking = await payload.create({
+        collection: 'bookings',
+        data: {
+          package: pkg[b.pkg],
+          packageSnapshot: { title: k.title, duration: `${k.nights}N / ${k.nights + 1}D` },
+          travelDate: new Date(Date.now() + b.date * day).toISOString(),
+          departureCity: b.from,
+          hotelCategory: b.hotel,
+          rooms: Math.ceil(b.adults / 2),
+          adults: b.adults,
+          children: b.children,
+          name: b.name,
+          whatsapp: b.whatsapp,
+          specialRequests: 'notes' in b ? b.notes : undefined,
+          consent: true,
+          estimatedTotal: b.total,
+          status: b.status,
+          whatsappStatus: b.wa,
+          assignedTo: user.sales,
+          source: 'website',
+        },
+        context: ctx,
+      })
+      await payload.create({
+        collection: 'messageLog',
+        data: {
+          reference: booking.requestId!,
+          kind: 'booking',
+          channel: 'whatsapp',
+          booking: booking.id,
+          recipientLabel: 'Owner',
+          phone: '+91 98765 43210',
+          provider: 'gupshup',
+          template: 'gt_booking_request',
+          status: b.wa === 'failed' ? 'failed' : b.wa,
+          attempts: b.wa === 'failed' ? 3 : 1,
+          error: b.wa === 'failed' ? 'Sample failure: recipient not reachable.' : undefined,
+        },
+        context: ctx,
+      })
+    }
+    payload.logger.info(`Bookings: ${bookings.length}`)
 
-  const enquiries = [
-    {
-      name: 'Neha Gupta',
-      whatsapp: '9835144120',
-      tripType: 'honeymoon',
-      destination: 'Bali or Maldives',
-      month: '2027-02',
-      travellers: '2-adults',
-      budget: '50k-1l',
-      source: 'tripFinder',
-      assigned: true,
-      note: 'Called, prefers Bali villa with private pool. Sending 2 options.',
-    },
-    {
-      name: 'Sanjay Oraon',
-      whatsapp: '7004481236',
-      tripType: 'family',
-      destination: 'Kerala',
-      month: '2026-12',
-      travellers: 'family-2-2',
-      budget: '25k-50k',
-      source: 'tripFinder',
-    },
-    {
-      name: 'Priyanka Das',
-      whatsapp: '9123400981',
-      tripType: 'mice',
-      destination: 'Corporate offsite for 40 people',
-      source: 'contactForm',
-      message: 'Looking for a 2-night offsite near Ranchi for 40 people in January.',
-    },
-    {
-      name: 'Amit Singh',
-      whatsapp: '9934012245',
-      tripType: 'international',
-      destination: 'Dubai',
-      source: 'askWhatsApp',
-      pkg: 'dubai-highlights',
-      message: 'Question about Dubai visa processing time.',
-    },
-    {
-      name: 'Kavita Rao',
-      whatsapp: '9470011873',
-      tripType: 'religious',
-      destination: 'Char Dham',
-      month: '2027-05',
-      travellers: 'group-6',
-      source: 'tripFinder',
-      status: 'contacted',
-    },
-  ] as const
-  for (const e of enquiries) {
-    await payload.create({
-      collection: 'enquiries',
-      data: {
-        name: e.name,
-        whatsapp: e.whatsapp,
-        tripType: e.tripType,
-        destination: e.destination,
-        travelMonth: 'month' in e ? e.month : undefined,
-        travellers: 'travellers' in e ? e.travellers : undefined,
-        budget: 'budget' in e ? e.budget : undefined,
-        message: 'message' in e ? e.message : undefined,
-        package: 'pkg' in e ? pkg[e.pkg] : undefined,
-        source: e.source,
-        status: 'status' in e ? e.status : 'new',
-        whatsappStatus: 'delivered',
-        assignedTo: 'assigned' in e ? user.sales : undefined,
-        internalNotes: 'note' in e ? [{ text: e.note, author: user.sales }] : [],
+    const enquiries = [
+      {
+        name: 'Neha Gupta',
+        whatsapp: '9835144120',
+        tripType: 'honeymoon',
+        destination: 'Bali or Maldives',
+        month: '2027-02',
+        travellers: '2-adults',
+        budget: '50k-1l',
+        source: 'tripFinder',
+        assigned: true,
+        note: 'Called, prefers Bali villa with private pool. Sending 2 options.',
       },
-      context: ctx,
-    })
+      {
+        name: 'Sanjay Oraon',
+        whatsapp: '7004481236',
+        tripType: 'family',
+        destination: 'Kerala',
+        month: '2026-12',
+        travellers: 'family-2-2',
+        budget: '25k-50k',
+        source: 'tripFinder',
+      },
+      {
+        name: 'Priyanka Das',
+        whatsapp: '9123400981',
+        tripType: 'mice',
+        destination: 'Corporate offsite for 40 people',
+        source: 'contactForm',
+        message: 'Looking for a 2-night offsite near Ranchi for 40 people in January.',
+      },
+      {
+        name: 'Amit Singh',
+        whatsapp: '9934012245',
+        tripType: 'international',
+        destination: 'Dubai',
+        source: 'askWhatsApp',
+        pkg: 'dubai-highlights',
+        message: 'Question about Dubai visa processing time.',
+      },
+      {
+        name: 'Kavita Rao',
+        whatsapp: '9470011873',
+        tripType: 'religious',
+        destination: 'Char Dham',
+        month: '2027-05',
+        travellers: 'group-6',
+        source: 'tripFinder',
+        status: 'contacted',
+      },
+    ] as const
+    for (const e of enquiries) {
+      await payload.create({
+        collection: 'enquiries',
+        data: {
+          name: e.name,
+          whatsapp: e.whatsapp,
+          tripType: e.tripType,
+          destination: e.destination,
+          travelMonth: 'month' in e ? e.month : undefined,
+          travellers: 'travellers' in e ? e.travellers : undefined,
+          budget: 'budget' in e ? e.budget : undefined,
+          message: 'message' in e ? e.message : undefined,
+          package: 'pkg' in e ? pkg[e.pkg] : undefined,
+          source: e.source,
+          status: 'status' in e ? e.status : 'new',
+          whatsappStatus: 'delivered',
+          assignedTo: 'assigned' in e ? user.sales : undefined,
+          internalNotes: 'note' in e ? [{ text: e.note, author: user.sales }] : [],
+        },
+        context: ctx,
+      })
+    }
+    payload.logger.info(`Enquiries: ${enquiries.length}`)
   }
-  payload.logger.info(`Enquiries: ${enquiries.length}`)
 
   // ---- Globals ----
   await payload.updateGlobal({
@@ -1622,44 +1662,52 @@ async function main() {
     context: ctx,
   })
 
-  await payload.updateGlobal({
-    slug: 'whatsappSettings',
-    data: {
-      // Off until the WhatsApp account and templates are approved; Team Alerts (email) is on.
-      enabled: false,
-      provider: 'gupshup',
-      senderNumber: '+91 98765 43210',
-      recipients: [
-        { label: 'Owner', phone: '+91 98765 43210', isPrimary: true },
-        { label: 'Sales desk', phone: '+91 91234 56780', isPrimary: false },
-      ],
-      sendCustomerCopy: true,
-      emailFallback: true,
-      fallbackEmail: 'hello@gotravels.in',
-      bookingTemplate: { name: 'gt_booking_request', language: 'en' },
-      enquiryTemplate: { name: 'gt_enquiry', language: 'en' },
-      customerTemplate: { name: 'gt_booking_copy', language: 'en' },
-      reviewTemplate: { name: 'gt_review_link', language: 'en' },
-      apiKeyHint: null,
-      connectionStatus: 'notConnected',
-    },
-    // No API key: development sends to the console instead of a real provider.
-    context: { ...ctx, resetWhatsAppKey: true },
-  })
-  await payload.updateGlobal({
-    slug: 'teamAlerts',
-    data: {
-      telegramEnabled: false,
-      telegramTokenHint: null,
-      telegramChats: [],
-      telegramStatus: 'notConnected',
-      emailEnabled: true,
-      emailRecipients: [{ label: 'Bookings desk', email: 'hello@gotravels.in' }],
-    },
-    // No Telegram token in demo data.
-    context: { ...ctx, resetWhatsAppKey: true },
-  })
-  payload.logger.info('Globals: site settings, homepage, menus, WhatsApp settings, team alerts')
+  // Alert settings are the team's own; content-only leaves them alone.
+  if (!contentOnly) {
+    await payload.updateGlobal({
+      slug: 'whatsappSettings',
+      data: {
+        // Off until the WhatsApp account and templates are approved; Team Alerts (email) is on.
+        enabled: false,
+        provider: 'gupshup',
+        senderNumber: '+91 98765 43210',
+        recipients: [
+          { label: 'Owner', phone: '+91 98765 43210', isPrimary: true },
+          { label: 'Sales desk', phone: '+91 91234 56780', isPrimary: false },
+        ],
+        sendCustomerCopy: true,
+        emailFallback: true,
+        fallbackEmail: 'hello@gotravels.in',
+        bookingTemplate: { name: 'gt_booking_request', language: 'en' },
+        enquiryTemplate: { name: 'gt_enquiry', language: 'en' },
+        customerTemplate: { name: 'gt_booking_copy', language: 'en' },
+        reviewTemplate: { name: 'gt_review_link', language: 'en' },
+        apiKeyHint: null,
+        connectionStatus: 'notConnected',
+      },
+      // No API key: development sends to the console instead of a real provider.
+      context: { ...ctx, resetWhatsAppKey: true },
+    })
+    await payload.updateGlobal({
+      slug: 'teamAlerts',
+      data: {
+        telegramEnabled: false,
+        telegramTokenHint: null,
+        telegramChats: [],
+        telegramStatus: 'notConnected',
+        emailEnabled: true,
+        emailRecipients: [{ label: 'Bookings desk', email: 'hello@gotravels.in' }],
+      },
+      // No Telegram token in demo data.
+      context: { ...ctx, resetWhatsAppKey: true },
+    })
+  }
+
+  payload.logger.info(
+    contentOnly
+      ? 'Globals: site settings, homepage, menus'
+      : 'Globals: site settings, homepage, menus, WhatsApp settings, team alerts',
+  )
 
   // The website caches CMS data (Next.js data cache). Everything was recreated with new IDs, so
   // drop the cache here; a running `npm run dev` also keeps a copy in memory until restarted.
@@ -1667,6 +1715,12 @@ async function main() {
     fs.rmSync(path.join(root, dir), { recursive: true, force: true })
   }
 
+  if (contentOnly) {
+    payload.logger.info(
+      'Content seed complete. Create your Owner account at /admin if you have not yet.',
+    )
+    process.exit(0)
+  }
   payload.logger.info(
     'Seed complete. Restart `npm run dev` if it is running, then sign in at /admin as rajesh@gotravels.in (Owner) with SEED_USER_PASSWORD.',
   )

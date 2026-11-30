@@ -1,0 +1,11 @@
+# Never upload local secrets, uploads or build output with `vercel deploy`.
+.env
+.env.*
+!.env.example
+.vercel
+media
+node_modules
+.next
+test-results
+playwright-report
+tsconfig.tsbuildinfo
