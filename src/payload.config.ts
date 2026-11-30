@@ -110,7 +110,8 @@ export default buildConfig({
       enabled: useS3,
       // Same schema with or without a bucket (local disk, CI), so migrations always match.
       alwaysInsertFields: true,
-      collections: { media: true },
+      // S3_PREFIX keeps sites that share a bucket apart, e.g. `live` in production.
+      collections: { media: process.env.S3_PREFIX ? { prefix: process.env.S3_PREFIX } : true },
       bucket: process.env.S3_BUCKET || '',
       config: s3ClientConfig(),
     }),
