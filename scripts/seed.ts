@@ -1520,151 +1520,150 @@ async function main() {
   }
 
   // ---- Globals ----
-  if (!contentOnly) {
-    await payload.updateGlobal({
-      slug: 'siteSettings',
-      data: {
-        siteName: 'Go Travels',
-        tagline: 'Discover. Dream. Travel.',
-        address: '2nd Floor, Lalpur Chowk, Ranchi, Jharkhand 834001',
-        phones: [
-          { number: '+91 98765 43210', label: 'Mobile' },
-          { number: '+91 651 245 6789', label: 'Office' },
-        ],
-        whatsapp: '+91 98765 43210',
-        email: 'hello@gotravels.in',
-        workingHours: 'Mon – Sat · 10:00 AM – 07:00 PM',
-        defaultMetaTitle: 'Go Travels — Domestic, International & Religious Tours',
-        defaultMetaDescription: 'Handpicked tour packages with booking confirmed on WhatsApp.',
-        sitemapEnabled: true,
-      },
-      context: ctx,
-    })
+  await payload.updateGlobal({
+    slug: 'siteSettings',
+    data: {
+      siteName: 'Go Travels',
+      tagline: 'Discover. Dream. Travel.',
+      address: '2nd Floor, Lalpur Chowk, Ranchi, Jharkhand 834001',
+      phones: [
+        { number: '+91 98765 43210', label: 'Mobile' },
+        { number: '+91 651 245 6789', label: 'Office' },
+      ],
+      whatsapp: '+91 98765 43210',
+      email: 'hello@gotravels.in',
+      workingHours: 'Mon – Sat · 10:00 AM – 07:00 PM',
+      defaultMetaTitle: 'Go Travels — Domestic, International & Religious Tours',
+      defaultMetaDescription: 'Handpicked tour packages with booking confirmed on WhatsApp.',
+      sitemapEnabled: true,
+    },
+    context: ctx,
+  })
 
-    await payload.updateGlobal({
-      slug: 'homepage',
-      data: {
-        sections: [
-          'slider',
-          'search',
-          'popular',
-          'categories',
-          'whyUs',
-          'ctaBand',
-          'testimonials',
-        ].map((section) => ({
-          section: section as 'slider',
-          visible: true,
-        })),
-        popularTabs: ['goa', 'dubai', 'thailand', 'bali', 'europe', 'singapore'].map(
-          (s) => dest[s],
-        ),
-        whyUs: {
-          eyebrow: 'WHY CHOOSE GO TRAVELS?',
-          heading: 'Travel planned with care, end to end',
-          items: [
+  await payload.updateGlobal({
+    slug: 'homepage',
+    data: {
+      sections: [
+        'slider',
+        'search',
+        'popular',
+        'categories',
+        'whyUs',
+        'ctaBand',
+        'testimonials',
+      ].map((section) => ({
+        section: section as 'slider',
+        visible: true,
+      })),
+      popularTabs: ['goa', 'dubai', 'thailand', 'bali', 'europe', 'singapore'].map((s) => dest[s]),
+      whyUs: {
+        eyebrow: 'WHY CHOOSE GO TRAVELS?',
+        heading: 'Travel planned with care, end to end',
+        items: [
+          {
+            title: 'Handpicked by experts',
+            text: 'Hotels and routes our team has checked.',
+            icon: 'mapPin',
+          },
+          {
+            title: 'Confirmed on WhatsApp',
+            text: 'No online payment. We confirm availability directly.',
+            icon: 'whatsapp',
+          },
+          {
+            title: 'Transparent quotes',
+            text: 'All-inclusive quotes with no hidden fees.',
+            icon: 'check',
+          },
+          {
+            title: 'Support on your trip',
+            text: 'A real person to call while you travel.',
+            icon: 'phone',
+          },
+        ],
+      },
+    },
+    context: ctx,
+  })
+
+  const catLink = (label: string, slug: string) => ({
+    label,
+    linkType: 'category' as const,
+    category: cat[slug],
+  })
+  const destLink = (label: string, slug: string) => ({
+    label,
+    linkType: 'destination' as const,
+    destination: dest[slug],
+  })
+  const url = (label: string, href: string) => ({ label, linkType: 'custom' as const, url: href })
+  await payload.updateGlobal({
+    slug: 'navigation',
+    data: {
+      header: [
+        url('Home', '/'),
+        {
+          ...catLink('Domestic Tours', 'domestic'),
+          megaMenu: [
             {
-              title: 'Handpicked by experts',
-              text: 'Hotels and routes our team has checked.',
-              icon: 'mapPin',
+              heading: 'Beaches & mountains',
+              links: [destLink('Goa', 'goa'), destLink('Kashmir', 'kashmir')],
             },
             {
-              title: 'Confirmed on WhatsApp',
-              text: 'No online payment. We confirm availability directly.',
-              icon: 'whatsapp',
-            },
-            {
-              title: 'Transparent quotes',
-              text: 'All-inclusive quotes with no hidden fees.',
-              icon: 'check',
-            },
-            {
-              title: 'Support on your trip',
-              text: 'A real person to call while you travel.',
-              icon: 'phone',
+              heading: 'Jharkhand',
+              links: [
+                destLink('Ranchi & Waterfalls', 'ranchi-waterfalls'),
+                destLink('Netarhat', 'netarhat'),
+                destLink('Deoghar', 'deoghar'),
+              ],
             },
           ],
+          featuredPackage: pkg['goa-beach-escape'],
         },
-      },
-      context: ctx,
-    })
+        {
+          ...catLink('International Tours', 'international'),
+          megaMenu: [
+            { heading: 'Middle East', links: [destLink('Dubai', 'dubai')] },
+            {
+              heading: 'Southeast Asia',
+              links: [
+                destLink('Thailand', 'thailand'),
+                destLink('Bali', 'bali'),
+                destLink('Singapore', 'singapore'),
+              ],
+            },
+            { heading: 'Europe', links: [destLink('Europe', 'europe')] },
+          ],
+          featuredPackage: pkg['dubai-highlights'],
+        },
+        catLink('Honeymoon', 'honeymoon'),
+        catLink('Jharkhand Tours', 'jharkhand'),
+        catLink('Religious Tours', 'religious'),
+        catLink('MICE', 'mice'),
+        url('About Us', '/about'),
+        url('Contact Us', '/contact'),
+      ],
+      footerQuickLinks: [
+        url('Home', '/'),
+        url('About Us', '/about'),
+        url('Our Services', '/tours'),
+        url('Blogs', '/blog'),
+        url('Contact Us', '/contact'),
+      ],
+      footerTours: [
+        catLink('Domestic Tours', 'domestic'),
+        catLink('International Tours', 'international'),
+        catLink('Honeymoon Tours', 'honeymoon'),
+        catLink('Jharkhand Tours', 'jharkhand'),
+        catLink('Religious Tours', 'religious'),
+        catLink('MICE', 'mice'),
+      ],
+    },
+    context: ctx,
+  })
 
-    const catLink = (label: string, slug: string) => ({
-      label,
-      linkType: 'category' as const,
-      category: cat[slug],
-    })
-    const destLink = (label: string, slug: string) => ({
-      label,
-      linkType: 'destination' as const,
-      destination: dest[slug],
-    })
-    const url = (label: string, href: string) => ({ label, linkType: 'custom' as const, url: href })
-    await payload.updateGlobal({
-      slug: 'navigation',
-      data: {
-        header: [
-          url('Home', '/'),
-          {
-            ...catLink('Domestic Tours', 'domestic'),
-            megaMenu: [
-              {
-                heading: 'Beaches & mountains',
-                links: [destLink('Goa', 'goa'), destLink('Kashmir', 'kashmir')],
-              },
-              {
-                heading: 'Jharkhand',
-                links: [
-                  destLink('Ranchi & Waterfalls', 'ranchi-waterfalls'),
-                  destLink('Netarhat', 'netarhat'),
-                  destLink('Deoghar', 'deoghar'),
-                ],
-              },
-            ],
-            featuredPackage: pkg['goa-beach-escape'],
-          },
-          {
-            ...catLink('International Tours', 'international'),
-            megaMenu: [
-              { heading: 'Middle East', links: [destLink('Dubai', 'dubai')] },
-              {
-                heading: 'Southeast Asia',
-                links: [
-                  destLink('Thailand', 'thailand'),
-                  destLink('Bali', 'bali'),
-                  destLink('Singapore', 'singapore'),
-                ],
-              },
-              { heading: 'Europe', links: [destLink('Europe', 'europe')] },
-            ],
-            featuredPackage: pkg['dubai-highlights'],
-          },
-          catLink('Honeymoon', 'honeymoon'),
-          catLink('Jharkhand Tours', 'jharkhand'),
-          catLink('Religious Tours', 'religious'),
-          catLink('MICE', 'mice'),
-          url('About Us', '/about'),
-          url('Contact Us', '/contact'),
-        ],
-        footerQuickLinks: [
-          url('Home', '/'),
-          url('About Us', '/about'),
-          url('Our Services', '/tours'),
-          url('Blogs', '/blog'),
-          url('Contact Us', '/contact'),
-        ],
-        footerTours: [
-          catLink('Domestic Tours', 'domestic'),
-          catLink('International Tours', 'international'),
-          catLink('Honeymoon Tours', 'honeymoon'),
-          catLink('Jharkhand Tours', 'jharkhand'),
-          catLink('Religious Tours', 'religious'),
-          catLink('MICE', 'mice'),
-        ],
-      },
-      context: ctx,
-    })
-
+  // Alert settings are the team's own; content-only leaves them alone.
+  if (!contentOnly) {
     await payload.updateGlobal({
       slug: 'whatsappSettings',
       data: {
